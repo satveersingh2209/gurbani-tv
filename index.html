@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Gurbani Live TV</title>
+<style>
+html,body{margin:0;height:100%;background:#000;color:#ddd;font-family:sans-serif;overflow:hidden}
+#main{height:100%;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center}
+#main div{margin:1vh 5vw}
+#gurmukhi{font-weight:bold;color:#ffb833}
+#translit,#english,#hindi{font-size:.6em}
+#next{font-size:.5em;opacity:.55}
+#code{position:fixed;bottom:8px;width:100%;text-align:center;color:#888;font-size:20px}
+</style></head><body>
+<div id="main"><div id="gurmukhi"></div><div id="translit"></div><div id="english"></div><div id="hindi"></div><div id="next"></div></div>
+<div id="code"></div>
+<script>
+function $(id) { return document.getElementById(id); }
+function render(d) {
+  document.body.style.background = d.bg || '#000';
+  var big = d.big || !d.gurmukhi;
+  $('main').style.fontSize = (4.5 * (d.size || 100) / 100) + 'vw';
+  var colors = {gurmukhi: d.main || '#ffb833', translit: d.roman, english: d.color, hindi: d.color, next: d.color};
+  for (var id in colors) { $(id).textContent = d[id] || ''; $(id).style.color = colors[id] || ''; }
+  if (!d.gurmukhi) $('gurmukhi').textContent = '\u262C';
+  $('gurmukhi').style.fontSize = !big ? '1em' : (d.gurmukhi && d.gurmukhi.length > 2 ? '12vw' : '55vh');
+}
+function str(s) { var u = unescape(encodeURIComponent(s)); return [u.length >> 8, u.length & 255].concat(u.split('').map(function (c) { return c.charCodeAt(0); })); }
+function connect() {
+  var ws = new WebSocket('wss://broker.hivemq.com:8884/mqtt', 'mqtt'), buf = [], ping;
+  ws.binaryType = 'arraybuffer';
+  function send(type, body) {
+    var head = [type], n = body.length;
+    do { var d = n % 128; n = Math.floor(n / 128); head.push(n ? d | 128 : d); } while (n);
+    ws.send(new Uint8Array(head.concat(body)));
+  }
+  ws.onopen = function () {
+    send(0x10, str('MQTT').concat([4, 2, 0, 60], str('tv' + Math.floor(Math.random() * 1e9))));
+    send(0x82, [0, 1].concat(str('gurbanilive/5815f47c3eb4bf07'), [0]));
+    ping = setInterval(function () { send(0xC0, []); }, 30000);
+    $('code').textContent = '';
+  };
+  ws.onmessage = function (e) {
+    buf = buf.concat(Array.prototype.slice.call(new Uint8Array(e.data)));
+    while (buf.length > 1) {
+      var n = 0, m = 1, i = 1, b;
+      do { if (i >= buf.length) return; b = buf[i++]; n += (b & 127) * m; m *= 128; } while (b & 128);
+      if (buf.length < i + n) return;
+      var p = buf.splice(0, i + n);
+      if (p[0] >> 4 === 3) {
+        var start = i + 2 + p[i] * 256 + p[i + 1], text = '';
+        for (var k = start; k < p.length; k++) text += String.fromCharCode(p[k]);
+        try {
+          render(JSON.parse(decodeURIComponent(escape(text))));
+        } catch (err) {}
+      }
+    }
+  };
+  ws.onclose = function () { clearInterval(ping); $('code').textContent = 'Internet se jud rahe hain...'; setTimeout(connect, 3000); };
+}
+document.ondblclick = function () { document.documentElement.requestFullscreen(); };
+render({});
+connect();
+</script></body></html>
